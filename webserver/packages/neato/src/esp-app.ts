@@ -344,6 +344,7 @@ export default class EspApp extends LitElement {
           <custom-button click="${Button.powercycle}"></custom-button>
           <custom-button click="${Button.reboot_esp}"></custom-button>
           <custom-button name="Clear Errors" click="${Button.clear_errors}"></custom-button>
+          <custom-button name="New Battery" click="${Button.new_battery}"></custom-button>
 
         </div>
 

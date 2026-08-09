@@ -8,6 +8,7 @@ export const Button = {
     locate_robot: "button-locate_robot",
     update_status: "button-update_status",
     clear_errors: "button-clear_errors",
+    new_battery: "button-new_battery",
     shutdown: "button-shutdown",
     powercycle: "button-powercycle",
     reboot_esp: "button-reboot_esp",
