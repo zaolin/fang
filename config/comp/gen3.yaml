@@ -120,6 +120,31 @@ script:
       - delay: 100ms
       - uart.write: "SetSystemMode PowerCycle \n"
 
+  - id: recover_stuck_state
+    mode: single
+    then:
+      - lambda: 'id(g_recovery_attempted) = true;'
+      - logger.log: "AUTO-RECOVERY: Neato stuck in CLEANINGSUSPENDED — attempting recovery"
+      - uart.write: "SetUIError clearall \n"
+      - delay: 2s
+      - uart.write: "TestMode On \n"
+      - delay: 500ms
+      - uart.write: "NewBattery \n"
+      - delay: 500ms
+      - uart.write: "TestMode Off \n"
+      - delay: 2s
+      - uart.write: "GetState \n"
+      - delay: 1s
+      - lambda: |-
+          if (id(uiState).state == "UIMGR_STATE_CLEANINGSUSPENDED") {
+            ESP_LOGW("recovery", "Still stuck after clear+newbattery — powercycling");
+            id(powercycle)->execute();
+          } else {
+            ESP_LOGI("recovery", "Recovered: ui_state=%s", id(uiState).state.c_str());
+            id(g_stuck_since) = 0;
+            id(g_recovery_attempted) = false;
+          }
+
   - id: cleaning_stopped
     then: 
       - lambda: !lambda |-
@@ -192,6 +217,17 @@ globals:
     type: std::string
     restore_value: yes
     initial_value: ''
+
+  # --- Auto-recovery from CLEANINGSUSPENDED stuck state ---
+  - id: g_stuck_since
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+
+  - id: g_recovery_attempted
+    type: bool
+    restore_value: no
+    initial_value: 'false'
 
 
 interval:
@@ -449,6 +485,41 @@ uart:
                   trim(robot_state);
                   
                   id(robotState).publish_state(robot_state.c_str());
+
+                  // ---- AUTO-RECOVERY: detect CLEANINGSUSPENDED stuck state ----
+                  // Neato legitimately suspends cleaning to charge a low battery,
+                  // so we only treat it as "stuck" when the battery is sufficient
+                  // (>=80%) or not charging. Hard cap at 2h regardless.
+                  if (ui_state == "UIMGR_STATE_CLEANINGSUSPENDED" &&
+                      robot_state == "ST_M1_Charging_Cleaning") {
+                      uint32_t now_ts = id(nbs_time).now().timestamp;
+                      if (id(g_stuck_since) == 0) {
+                          id(g_stuck_since) = now_ts;
+                          ESP_LOGI("recovery", "Stuck state detected, tracking since %u", now_ts);
+                      }
+                      uint32_t stuck_secs = now_ts - id(g_stuck_since);
+                      bool battery_sufficient = (id(chargerFuelPercent).state >= 80.0f);
+                      bool charging = id(chargerChargingActive).state;
+                      bool two_hour_cap = (stuck_secs >= 7200);
+                      bool battery_ready_or_not_charging = (battery_sufficient || !charging);
+                      bool link_up = id(usbConnected).state;
+                      bool not_attempted = !id(g_recovery_attempted);
+
+                      if (link_up && not_attempted &&
+                          (two_hour_cap || battery_ready_or_not_charging)) {
+                          if (two_hour_cap && !battery_ready_or_not_charging) {
+                              ESP_LOGW("recovery", "2h hard cap reached (battery %.1f%%, charging=%d) — forcing recovery",
+                                       id(chargerFuelPercent).state, charging);
+                          }
+                          id(recover_stuck_state)->execute();
+                      }
+                  } else {
+                      if (id(g_stuck_since) > 0) {
+                          ESP_LOGI("recovery", "State recovered to %s, clearing stuck tracking", ui_state.c_str());
+                      }
+                      id(g_stuck_since) = 0;
+                      id(g_recovery_attempted) = false;
+                  }
               }
           }
 
@@ -1230,6 +1301,20 @@ button:
     on_press:
       then:
         - uart.write: "SetUIError clearall \n"
+    entity_category: "diagnostic"
+
+  - platform: template
+    name: "New Battery"
+    icon: mdi:battery-positive
+    on_press:
+      then:
+        - uart.write: "TestMode On \n"
+        - delay: 500ms
+        - uart.write: "NewBattery \n"
+        - delay: 500ms
+        - uart.write: "TestMode Off \n"
+        - delay: 500ms
+        - script.execute: get_all_data
     entity_category: "diagnostic"
 
   - platform: template
