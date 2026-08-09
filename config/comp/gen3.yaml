@@ -430,9 +430,12 @@ uart:
               static const char* prefix_ui = "Current UI State is: ";
               static const char* prefix_robot = "Current Robot State is: ";
 
+              std::string ui_state;
+              std::string robot_state;
+
               // Extract UI state
               if (ui_line.find(prefix_ui) == 0) {
-                  std::string ui_state = ui_line.substr(strlen(prefix_ui));
+                  ui_state = ui_line.substr(strlen(prefix_ui));
                   trim(ui_state);
                   std::string old_state = id(uiState).state;
 
@@ -474,7 +477,7 @@ uart:
 
               // Extract Robot state
               if (robot_line.find(prefix_robot) == 0) {
-                  std::string robot_state = robot_line.substr(strlen(prefix_robot));
+                  robot_state = robot_line.substr(strlen(prefix_robot));
                   
                   // Remove trailing \x1A if present
                   size_t ctrl_z = robot_state.find('\x1A');
@@ -495,7 +498,7 @@ uart:
                       uint32_t now_ts = id(nbs_time).now().timestamp;
                       if (id(g_stuck_since) == 0) {
                           id(g_stuck_since) = now_ts;
-                          ESP_LOGI("recovery", "Stuck state detected, tracking since %u", now_ts);
+                          ESP_LOGI("recovery", "Stuck state detected, tracking since %lu", (unsigned long)now_ts);
                       }
                       uint32_t stuck_secs = now_ts - id(g_stuck_since);
                       bool battery_sufficient = (id(chargerFuelPercent).state >= 80.0f);
